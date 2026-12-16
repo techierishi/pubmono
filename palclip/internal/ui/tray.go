@@ -3,7 +3,6 @@ package ui
 import (
 	"runtime"
 	"sync"
-	"time"
 
 	"fyne.io/systray"
 )
@@ -11,7 +10,6 @@ import (
 type trayController struct {
 	mu        sync.Mutex
 	pauseItem *systray.MenuItem
-	endFn     func()
 }
 
 func (a *App) startTray() {
@@ -20,7 +18,7 @@ func (a *App) startTray() {
 	}
 
 	var pauseItem *systray.MenuItem
-	start, end := systray.RunWithExternalLoop(func() {
+	start, _ := systray.RunWithExternalLoop(func() {
 		if runtime.GOOS == "windows" {
 			systray.SetIcon(pngToTrayICO(a.iconPNG))
 		} else {
@@ -58,20 +56,14 @@ func (a *App) startTray() {
 		}()
 	}, func() {})
 
-	a.tray.mu.Lock()
-	a.tray.endFn = end
-	a.tray.mu.Unlock()
-
-	// Delay slightly so Gio's app.Main() initializes NSApplication on macOS before systray attaches.
-	go func() {
-		time.Sleep(250 * time.Millisecond)
-		select {
-		case <-a.quitCh:
-			return
-		default:
-		}
-		start()
-	}()
+	// start() (systray.nativeStart) must run on the main thread on macOS:
+	// it creates an NSStatusItem, which instantiates an NSWindow that AppKit
+	// only allows on the main thread. startTray is invoked synchronously from
+	// StartBackground on the main goroutine, which systray's init() locks to
+	// the OS main thread, so calling start() directly here is safe on every
+	// platform (on Linux it connects to DBus, on Windows it spawns the
+	// message pump).
+	start()
 }
 
 func (a *App) trayPauseLabel() string {
@@ -87,15 +79,5 @@ func (a *App) syncTrayPauseLabel() {
 	a.tray.mu.Unlock()
 	if item != nil {
 		item.SetTitle(a.trayPauseLabel())
-	}
-}
-
-func (a *App) stopTray() {
-	a.tray.mu.Lock()
-	end := a.tray.endFn
-	a.tray.endFn = nil
-	a.tray.mu.Unlock()
-	if end != nil {
-		end()
 	}
 }

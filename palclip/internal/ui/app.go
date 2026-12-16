@@ -497,8 +497,13 @@ func (a *App) Quit() {
 		if a.cancelCtx != nil {
 			a.cancelCtx()
 		}
-		a.stopTray()
-		a.HideWindow()
+		// Intentionally do NOT call systray's Quit() (via stopTray) or hide
+		// the window here. On macOS, systray.Quit() invokes [NSApp terminate:]
+		// on the main thread and waits for it; termination closes the Gio
+		// window, which waits for this goroutine (the window event loop) to
+		// drain the closing event — but this goroutine is blocked waiting for
+		// terminate to return. That's a deadlock. os.Exit tears the process
+		// (and the tray icon/window) down immediately instead.
 		if a.cfg != nil && a.cfg.DB != nil {
 			_ = a.cfg.DB.Close()
 		}
