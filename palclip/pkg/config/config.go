@@ -1,22 +1,59 @@
 package config
 
 import (
+	"encoding/json"
 	"fmt"
 	"log"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"runtime"
-	"time"
-
 	"sync"
+	"time"
 
 	"github.com/pkg/errors"
 	bolt "go.etcd.io/bbolt"
 )
 
-var ClipBucket = []byte("Clipboard")
+var (
+	ClipBucket     = []byte("Clipboard")
+	SettingsBucket = []byte("Settings")
+	settingsKey    = []byte("preferences")
+)
+
+// ThemeMode defines the UI appearance.
+type ThemeMode string
+
+const (
+	ThemeDark  ThemeMode = "dark"
+	ThemeLight ThemeMode = "light"
+)
+
+// Settings stores user-configurable preferences persisted in BoltDB.
+type Settings struct {
+	MaxHistory        int       `json:"max_history"` // 0 means unlimited
+	Theme             ThemeMode `json:"theme"`
+	CloseOnCopy       bool      `json:"close_on_copy"`
+	ShowPreviewStrip  bool      `json:"show_preview_strip"`
+	ShowShortcuts     bool      `json:"show_shortcuts"`
+	ShowTimestamps    bool      `json:"show_timestamps"`
+	ClearSearchOnOpen bool      `json:"clear_search_on_open"`
+	Paused            bool      `json:"paused"`
+}
+
+// DefaultSettings returns Maccy-inspired sensible defaults.
+func DefaultSettings() Settings {
+	return Settings{
+		MaxHistory:        200,
+		Theme:             ThemeDark,
+		CloseOnCopy:       true,
+		ShowPreviewStrip:  true,
+		ShowShortcuts:     true,
+		ShowTimestamps:    true,
+		ClearSearchOnOpen: true,
+		Paused:            false,
+	}
+}
 
 type Config struct {
 	DB *bolt.DB
@@ -40,17 +77,69 @@ func GetInstance() *Config {
 			log.Fatal("DB Open", err)
 		}
 		err = db.Update(func(tx *bolt.Tx) error {
-			_, err := tx.CreateBucketIfNotExists(ClipBucket)
-			return err
+			if _, err := tx.CreateBucketIfNotExists(ClipBucket); err != nil {
+				return err
+			}
+			if _, err := tx.CreateBucketIfNotExists(SettingsBucket); err != nil {
+				return err
+			}
+			return nil
 		})
 		if err != nil {
 			log.Fatal("DB Update", err)
 		}
 
 		instance.DB = db
-
 	})
 	return instance
+}
+
+// LoadSettings reads persisted preferences or returns defaults if not yet saved.
+func (c *Config) LoadSettings() Settings {
+	s := DefaultSettings()
+	if c == nil || c.DB == nil {
+		return s
+	}
+	_ = c.DB.View(func(tx *bolt.Tx) error {
+		b := tx.Bucket(SettingsBucket)
+		if b == nil {
+			return nil
+		}
+		raw := b.Get(settingsKey)
+		if len(raw) == 0 {
+			return nil
+		}
+		var loaded Settings
+		if err := json.Unmarshal(raw, &loaded); err == nil {
+			if loaded.Theme != ThemeDark && loaded.Theme != ThemeLight {
+				loaded.Theme = ThemeDark
+			}
+			if loaded.MaxHistory < 0 {
+				loaded.MaxHistory = 200
+			}
+			s = loaded
+		}
+		return nil
+	})
+	return s
+}
+
+// SaveSettings persists preferences to BoltDB.
+func (c *Config) SaveSettings(s Settings) error {
+	if c == nil || c.DB == nil {
+		return fmt.Errorf("database not initialized")
+	}
+	data, err := json.Marshal(s)
+	if err != nil {
+		return err
+	}
+	return c.DB.Update(func(tx *bolt.Tx) error {
+		b, err := tx.CreateBucketIfNotExists(SettingsBucket)
+		if err != nil {
+			return err
+		}
+		return b.Put(settingsKey, data)
+	})
 }
 
 func GetUserConfigDir() (dir string, err error) {
@@ -83,25 +172,6 @@ func GetDefaultConfigDir() (dir string, err error) {
 		return "", fmt.Errorf("cannot create directory: %v", err)
 	}
 	return dir, nil
-}
-
-func expandPath(s string) string {
-	if len(s) >= 2 && s[0] == '~' && os.IsPathSeparator(s[1]) {
-		if runtime.GOOS == "windows" {
-			s = filepath.Join(os.Getenv("USERPROFILE"), s[2:])
-		} else {
-			s = filepath.Join(os.Getenv("HOME"), s[2:])
-		}
-	}
-	return os.Expand(s, os.Getenv)
-}
-
-func isCommandAvailable(name string) bool {
-	cmd := exec.Command("/bin/sh", "-c", "command -v "+name)
-	if err := cmd.Run(); err != nil {
-		return false
-	}
-	return true
 }
 
 func Touch(fileName string) error {

@@ -2,39 +2,27 @@ package main
 
 import (
 	"context"
-	"palclip/pkg/clipm"
+	_ "embed"
 
-	"fyne.io/fyne/v2"
-	"fyne.io/fyne/v2/app"
-	"fyne.io/fyne/v2/driver/desktop"
+	"palclip/internal/ui"
+	"palclip/pkg/clipm"
+	"palclip/pkg/config"
+
+	"gioui.org/app"
 )
 
+//go:embed appicon.png
+var appIconPNG []byte
+
 func main() {
-	myApp := app.New()
-	myApp.SetIcon(nil)
+	cfg := config.GetInstance()
 
-	// Create window with no title for borderless effect
-	drv := myApp.Driver()
-		if drv, ok := drv.(desktop.Driver); ok {
-			myWindow := drv.CreateSplashWindow()
-			myWindow.Resize(fyne.Size{Width: 500, Height: 400})
-			myWindow.SetFixedSize(false)
-			myWindow.CenterOnScreen()
+	ctx, cancel := context.WithCancel(context.Background())
+	go clipm.Record(ctx)
 
-			myWindow.SetPadded(true)
+	application := ui.NewApp(cfg, appIconPNG, cancel)
+	application.StartBackground()
+	application.ShowWindow()
 
-
-
-			appInstance := NewApp()
-
-			content := appInstance.setupUI(myWindow)
-			myWindow.SetContent(content)
-
-			ctx := context.Background()
-			go clipm.Record(ctx)
-
-			go appInstance.RegisterHotKey(myWindow)
-
-			myWindow.ShowAndRun()
-	}
+	app.Main()
 }

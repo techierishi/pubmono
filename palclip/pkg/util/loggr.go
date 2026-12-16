@@ -7,12 +7,15 @@ import (
 	"path/filepath"
 	"sync"
 
+	"palclip/pkg/config"
+
 	"github.com/rs/zerolog"
-	"github.com/techierishi/pal/config"
 )
 
-var logger *zerolog.Logger
-var once sync.Once
+var (
+	logger *zerolog.Logger
+	once   sync.Once
+)
 
 func GetLogInstance() *zerolog.Logger {
 	once.Do(func() {
@@ -28,7 +31,7 @@ func GetLogInstance() *zerolog.Logger {
 func NewLogger(level zerolog.Level) (*zerolog.Logger, error) {
 	dataDir, err := config.GetDefaultConfigDir()
 	if err != nil {
-		return nil, fmt.Errorf("error while getting RESH data dir: %w", err)
+		return nil, fmt.Errorf("error while getting config data dir: %w", err)
 	}
 	logPath := filepath.Join(dataDir, "pal.log")
 
@@ -38,13 +41,11 @@ func NewLogger(level zerolog.Level) (*zerolog.Logger, error) {
 		0664,
 	)
 	if err != nil {
-		panic(err)
+		return nil, fmt.Errorf("error opening log file: %w", err)
 	}
 
-	// defer file.Close()
-
-	logger := zerolog.New(file).With().Timestamp().Logger()
+	l := zerolog.New(file).With().Timestamp().Logger()
 	zerolog.SetGlobalLevel(level)
 
-	return &logger, nil
+	return &l, nil
 }
