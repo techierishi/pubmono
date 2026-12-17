@@ -62,9 +62,9 @@ func NewApp(cfg *config.Config, iconPNG []byte, cancelCtx context.CancelFunc) *A
 			DB:     cfg.DB,
 			Logger: util.GetLogInstance(),
 		},
-		settings:     settings,
-		icons:        newIconSet(),
-		iconPNG:      iconPNG,
+		settings:  settings,
+		icons:     newIconSet(),
+		iconPNG:   iconPNG,
 		refreshCh: make(chan struct{}, 4),
 		quitCh:    make(chan struct{}),
 		cancelCtx: cancelCtx,
@@ -77,10 +77,11 @@ func NewApp(cfg *config.Config, iconPNG []byte, cancelCtx context.CancelFunc) *A
 	return a
 }
 
-// StartBackground launches the refresh listener and system tray.
+// StartBackground launches the refresh listener, system tray, and global hotkey.
 func (a *App) StartBackground() {
 	go a.refreshLoop()
 	a.startTray()
+	a.startGlobalHotkey()
 }
 
 // TriggerRefresh requests an asynchronous reload from BoltDB.
@@ -392,6 +393,7 @@ func (a *App) TogglePaused() {
 
 func (a *App) UpdateSettings(s config.Settings) {
 	a.mu.Lock()
+	oldHotkey := a.settings.Hotkey
 	a.settings = s
 	a.mu.Unlock()
 
@@ -402,6 +404,9 @@ func (a *App) UpdateSettings(s config.Settings) {
 	if s.MaxHistory > 0 {
 		_ = a.clipMgr.EnforceLimit(s.MaxHistory)
 		a.ReloadData()
+	}
+	if s.Hotkey != oldHotkey {
+		a.reloadGlobalHotkey(s.Hotkey)
 	}
 	a.syncTrayPauseLabel()
 	a.invalidateWindow()

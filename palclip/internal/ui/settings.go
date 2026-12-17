@@ -4,11 +4,13 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"runtime"
 
 	"palclip/pkg/config"
 
 	"gioui.org/font"
 	"gioui.org/layout"
+	"gioui.org/op"
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
@@ -24,6 +26,7 @@ type settingsModalState struct {
 	darkThemeBtn     widget.Clickable
 	lightThemeBtn    widget.Clickable
 	limitBtns        [5]widget.Clickable
+	hotkeyBtns       [5]widget.Clickable
 	closeOnCopy      widget.Bool
 	showPreviewStrip widget.Bool
 	showShortcuts    widget.Bool
@@ -78,6 +81,13 @@ func (v *windowView) layoutSettingsModal(gtx layout.Context, th *material.Theme,
 	for i, limit := range historyLimitOptions {
 		if v.settings.limitBtns[i].Clicked(gtx) && cur.MaxHistory != limit {
 			cur.MaxHistory = limit
+			changed = true
+		}
+	}
+	hotkeyOptions := config.HotkeyPresetOptions()
+	for i, preset := range hotkeyOptions {
+		if v.settings.hotkeyBtns[i].Clicked(gtx) && cur.Hotkey != preset {
+			cur.Hotkey = preset
 			changed = true
 		}
 	}
@@ -242,6 +252,9 @@ func (v *windowView) layoutSettingsContent(gtx layout.Context, th *material.Them
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return v.layoutToggleRow(gtx, th, pal, &v.settings.paused, "Pause clipboard recording", "Temporarily ignore new copies")
 		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return v.layoutGlobalHotkeySection(gtx, th, pal, cur)
+		}),
 		layout.Rigid(layout.Spacer{Height: unit.Dp(12)}.Layout),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return v.layoutSettingsSectionTitle(gtx, th, pal, "SHORTCUTS & STORAGE")
@@ -277,6 +290,151 @@ func (v *windowView) layoutSettingsSectionTitle(gtx layout.Context, th *material
 		lbl.Color = pal.TextMuted
 		return lbl.Layout(gtx)
 	})
+}
+
+// layoutGlobalHotkeySection renders the predefined global hotkey options as a
+// wrapping horizontal button group. It is hidden on platforms without global
+// hotkey support (e.g. Linux).
+func (v *windowView) layoutGlobalHotkeySection(gtx layout.Context, th *material.Theme, pal Palette, cur config.Settings) layout.Dimensions {
+	if runtime.GOOS != "windows" && runtime.GOOS != "darwin" {
+		return layout.Dimensions{}
+	}
+
+	children := []layout.FlexChild{
+		layout.Rigid(layout.Spacer{Height: unit.Dp(12)}.Layout),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return v.layoutSettingsSectionTitle(gtx, th, pal, "GLOBAL HOTKEY")
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return v.layoutHotkeyOptions(gtx, th, pal, config.HotkeyPresetOptions(), cur.Hotkey)
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Top: unit.Dp(6)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				lbl := material.Label(th, unit.Sp(11), "Toggles the popup from anywhere (Windows & macOS)")
+				lbl.Color = pal.TextMuted
+				return lbl.Layout(gtx)
+			})
+		}),
+	}
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
+}
+
+type hotkeyChip struct {
+	idx    int
+	label  string
+	preset config.HotkeyPreset
+	width  int
+}
+
+// layoutHotkeyOptions lays out the hotkey preset chips horizontally and wraps
+// them onto a new row when the next chip no longer fits the available width.
+func (v *windowView) layoutHotkeyOptions(gtx layout.Context, th *material.Theme, pal Palette, options []config.HotkeyPreset, active config.HotkeyPreset) layout.Dimensions {
+	const chipHPadDp = 12
+	const chipHeightDp = 28
+	hPad := gtx.Dp(chipHPadDp)
+	gap := unit.Dp(6)
+	rowGap := unit.Dp(5)
+	gapPx := gtx.Dp(gap)
+	height := gtx.Dp(chipHeightDp)
+
+	chips := make([]hotkeyChip, len(options))
+	for i, p := range options {
+		label := p.Label()
+		chips[i] = hotkeyChip{
+			idx:    i,
+			label:  label,
+			preset: p,
+			width:  v.measureLabelWidth(gtx, th, label, unit.Sp(12)) + hPad*2,
+		}
+	}
+
+	avail := gtx.Constraints.Max.X
+	if avail <= 0 {
+		avail = gtx.Constraints.Min.X
+	}
+
+	rows := make([][]hotkeyChip, 0, 1)
+	row := make([]hotkeyChip, 0, len(chips))
+	rowW := 0
+	for _, c := range chips {
+		add := c.width
+		if len(row) > 0 {
+			add += gapPx
+		}
+		if len(row) > 0 && rowW+add > avail {
+			rows = append(rows, row)
+			row = make([]hotkeyChip, 0, len(chips))
+			rowW = 0
+			add = c.width
+		}
+		row = append(row, c)
+		rowW += add
+	}
+	if len(row) > 0 {
+		rows = append(rows, row)
+	}
+
+	rowChildren := make([]layout.FlexChild, 0, len(rows)*2)
+	for ri, r := range rows {
+		if ri > 0 {
+			rowChildren = append(rowChildren, layout.Rigid(layout.Spacer{Height: rowGap}.Layout))
+		}
+		r := r
+		rowChildren = append(rowChildren, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			cols := make([]layout.FlexChild, 0, len(r)*2)
+			for i, c := range r {
+				if i > 0 {
+					cols = append(cols, layout.Rigid(layout.Spacer{Width: gap}.Layout))
+				}
+				c := c
+				cols = append(cols, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return v.layoutHotkeyOptionChip(gtx, th, pal, &v.settings.hotkeyBtns[c.idx], c.label, active == c.preset, c.width, height)
+				}))
+			}
+			return layout.Flex{Axis: layout.Horizontal}.Layout(gtx, cols...)
+		}))
+	}
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, rowChildren...)
+}
+
+// layoutHotkeyOptionChip renders a single fixed-size hotkey preset button.
+func (v *windowView) layoutHotkeyOptionChip(gtx layout.Context, th *material.Theme, pal Palette, btn *widget.Clickable, label string, active bool, width, height int) layout.Dimensions {
+	bg := pal.SurfaceAltBg
+	fg := pal.TextSecondary
+	if active {
+		bg = pal.Accent
+		fg = pal.RowSelectedFg
+	}
+	return btn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		box := image.Pt(width, height)
+		bGtx := gtx
+		bGtx.Constraints = layout.Exact(box)
+		return layout.Stack{Alignment: layout.Center}.Layout(bGtx,
+			layout.Expanded(func(gtx layout.Context) layout.Dimensions {
+				fillRoundedRect(gtx, box, unit.Dp(6), bg)
+				return layout.Dimensions{Size: box}
+			}),
+			layout.Stacked(func(gtx layout.Context) layout.Dimensions {
+				lbl := material.Label(th, unit.Sp(12), label)
+				lbl.Font.Weight = font.Medium
+				lbl.Color = fg
+				lbl.MaxLines = 1
+				return lbl.Layout(gtx)
+			}),
+		)
+	})
+}
+
+// measureLabelWidth returns the single-line width of text without rendering it.
+func (v *windowView) measureLabelWidth(gtx layout.Context, th *material.Theme, text string, size unit.Sp) int {
+	var ops op.Ops
+	mgtx := gtx
+	mgtx.Ops = &ops
+	mgtx.Constraints = layout.Constraints{Max: image.Pt(1<<20, 1<<20)}
+	lbl := material.Label(th, size, text)
+	lbl.Font.Weight = font.Medium
+	lbl.MaxLines = 1
+	return lbl.Layout(mgtx).Size.X
 }
 
 func (v *windowView) layoutSegmentOption(gtx layout.Context, th *material.Theme, pal Palette, btn *widget.Clickable, label string, active bool) layout.Dimensions {

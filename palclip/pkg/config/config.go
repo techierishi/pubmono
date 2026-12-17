@@ -29,16 +29,73 @@ const (
 	ThemeLight ThemeMode = "light"
 )
 
+// HotkeyPreset identifies one of the predefined global hotkey combinations.
+// Only a fixed set of presets is supported so users cannot bind arbitrary keys.
+type HotkeyPreset string
+
+const (
+	HotkeyCtrlShiftSpace HotkeyPreset = "ctrl_shift_space"
+	HotkeyCtrlShiftV     HotkeyPreset = "ctrl_shift_v"
+	HotkeyAltSpace       HotkeyPreset = "alt_space"
+	HotkeyCmdShiftSpace  HotkeyPreset = "cmd_shift_space"
+	HotkeyNone           HotkeyPreset = "none"
+)
+
+// HotkeyPresetOptions returns the predefined global hotkey presets in
+// display order.
+func HotkeyPresetOptions() []HotkeyPreset {
+	return []HotkeyPreset{
+		HotkeyCtrlShiftSpace,
+		HotkeyCtrlShiftV,
+		HotkeyAltSpace,
+		HotkeyCmdShiftSpace,
+		HotkeyNone,
+	}
+}
+
+// Label returns a human-readable, platform-aware label for the preset.
+func (p HotkeyPreset) Label() string {
+	switch p {
+	case HotkeyCtrlShiftSpace:
+		return "Ctrl+Shift+Space"
+	case HotkeyCtrlShiftV:
+		return "Ctrl+Shift+V"
+	case HotkeyAltSpace:
+		if runtime.GOOS == "darwin" {
+			return "Option+Space"
+		}
+		return "Alt+Space"
+	case HotkeyCmdShiftSpace:
+		if runtime.GOOS == "darwin" {
+			return "Cmd+Shift+Space"
+		}
+		return "Win+Shift+Space"
+	case HotkeyNone:
+		return "Disabled"
+	default:
+		return string(p)
+	}
+}
+
+func (p HotkeyPreset) valid() bool {
+	switch p {
+	case HotkeyCtrlShiftSpace, HotkeyCtrlShiftV, HotkeyAltSpace, HotkeyCmdShiftSpace, HotkeyNone:
+		return true
+	}
+	return false
+}
+
 // Settings stores user-configurable preferences persisted in BoltDB.
 type Settings struct {
-	MaxHistory        int       `json:"max_history"` // 0 means unlimited
-	Theme             ThemeMode `json:"theme"`
-	CloseOnCopy       bool      `json:"close_on_copy"`
-	ShowPreviewStrip  bool      `json:"show_preview_strip"`
-	ShowShortcuts     bool      `json:"show_shortcuts"`
-	ShowTimestamps    bool      `json:"show_timestamps"`
-	ClearSearchOnOpen bool      `json:"clear_search_on_open"`
-	Paused            bool      `json:"paused"`
+	MaxHistory        int          `json:"max_history"` // 0 means unlimited
+	Theme             ThemeMode    `json:"theme"`
+	Hotkey            HotkeyPreset `json:"hotkey"`
+	CloseOnCopy       bool         `json:"close_on_copy"`
+	ShowPreviewStrip  bool         `json:"show_preview_strip"`
+	ShowShortcuts     bool         `json:"show_shortcuts"`
+	ShowTimestamps    bool         `json:"show_timestamps"`
+	ClearSearchOnOpen bool         `json:"clear_search_on_open"`
+	Paused            bool         `json:"paused"`
 }
 
 // DefaultSettings returns Maccy-inspired sensible defaults.
@@ -46,6 +103,7 @@ func DefaultSettings() Settings {
 	return Settings{
 		MaxHistory:        200,
 		Theme:             ThemeDark,
+		Hotkey:            HotkeyCtrlShiftSpace,
 		CloseOnCopy:       true,
 		ShowPreviewStrip:  true,
 		ShowShortcuts:     true,
@@ -116,6 +174,9 @@ func (c *Config) LoadSettings() Settings {
 			}
 			if loaded.MaxHistory < 0 {
 				loaded.MaxHistory = 200
+			}
+			if !loaded.Hotkey.valid() {
+				loaded.Hotkey = HotkeyCtrlShiftSpace
 			}
 			s = loaded
 		}

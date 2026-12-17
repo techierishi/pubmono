@@ -77,7 +77,13 @@ func (a *App) syncTrayPauseLabel() {
 	a.tray.mu.Lock()
 	item := a.tray.pauseItem
 	a.tray.mu.Unlock()
-	if item != nil {
-		item.SetTitle(a.trayPauseLabel())
+	if item == nil {
+		return
 	}
+	label := a.trayPauseLabel()
+	// item.SetTitle marshals to the main thread and blocks the caller until
+	// it completes. Called from the Gio frame loop (UpdateSettings) that
+	// blocks frame submission and deadlocks, because the main thread is
+	// waiting for that same frame. Run it on a detached goroutine instead.
+	go item.SetTitle(label)
 }
