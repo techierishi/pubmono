@@ -23,28 +23,24 @@ type globalHotkeyManager struct {
 var hotkeyMgr globalHotkeyManager
 
 // hotkeyRequests serializes global hotkey preset changes. A single worker
-// goroutine drains it, so register/unregister operations never overlap and —
-// crucially — never run on the Gio client goroutine. Register/Unregister
-// internally dispatch_sync to the main thread; running them from a detached
-// goroutine keeps the frame loop free to submit frames, which is what lets
-// that dispatch_sync complete instead of deadlocking.
+// goroutine drains it, so register/unregister operations never overlap and
+// never run on the Gio client goroutine. The old hotkey API (Carbon
+// RegisterEventHotKey) does not require Accessibility permission; Register
+// internally dispatches to the main thread, so it must not be called from the
+// client goroutine while the main thread is waiting for a frame.
 var (
 	hotkeyWorkerOnce sync.Once
 	hotkeyRequests   chan config.HotkeyPreset
 )
 
-// startGlobalHotkey registers the configured global hotkey at startup. It is
-// best-effort: on macOS the hotkey is delivered through a CGEventTap, which
-// requires Accessibility (Input Monitoring) permission, so Register returns an
-// error when that permission has not been granted. The app keeps running and
-// the tray menu still toggles the window.
+// startGlobalHotkey registers the configured global hotkey at startup.
 func (a *App) startGlobalHotkey() {
 	a.reloadGlobalHotkey(a.getSettings().Hotkey)
 }
 
 // reloadGlobalHotkey queues a request to switch the global hotkey to the given
-// preset. It returns immediately; the actual (un)registration happens on a
-// dedicated worker goroutine.
+// preset. It returns immediately; the worker performs the switch off the Gio
+// frame loop.
 func (a *App) reloadGlobalHotkey(preset config.HotkeyPreset) {
 	hotkeyWorkerOnce.Do(func() {
 		hotkeyRequests = make(chan config.HotkeyPreset, 1)
@@ -102,7 +98,7 @@ func (a *App) applyHotkeyPreset(preset config.HotkeyPreset) {
 	hk := hotkey.New(mods, key)
 	if err := hk.Register(); err != nil {
 		util.GetLogInstance().Warn().Err(err).
-			Msg("Failed to register global hotkey (grant Accessibility/Input Monitoring permission on macOS)")
+			Msg("Failed to register global hotkey " + preset.Label())
 		return
 	}
 
