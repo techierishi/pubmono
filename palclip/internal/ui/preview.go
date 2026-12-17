@@ -3,7 +3,6 @@ package ui
 import (
 	"bytes"
 	"fmt"
-	"image"
 	"image/png"
 	"time"
 	"unicode/utf8"
@@ -133,47 +132,39 @@ func (v *windowView) layoutPreviewModal(gtx layout.Context, th *material.Theme, 
 			})
 		}),
 		layout.Stacked(func(gtx layout.Context) layout.Dimensions {
-			maxW := gtx.Constraints.Max.X - gtx.Dp(32)
-			maxH := gtx.Constraints.Max.Y - gtx.Dp(48)
-			if maxW < gtx.Dp(260) {
-				maxW = gtx.Constraints.Max.X
-			}
-			if maxH < gtx.Dp(240) {
-				maxH = gtx.Constraints.Max.Y
-			}
+			// Preview fills the entire window: 100% width and height.
 			cardGtx := gtx
-			cardGtx.Constraints = layout.Exact(image.Pt(maxW, maxH))
+			cardGtx.Constraints = layout.Exact(gtx.Constraints.Max)
 
 			return layout.Stack{}.Layout(cardGtx,
 				layout.Expanded(func(gtx layout.Context) layout.Dimensions {
-					fillRoundedRect(gtx, gtx.Constraints.Max, unit.Dp(10), pal.SurfaceBg)
-					strokeRoundedRect(gtx, gtx.Constraints.Max, unit.Dp(10), 1, pal.Border)
+					fillRect(gtx, gtx.Constraints.Max, pal.SurfaceBg)
 					return layout.Dimensions{Size: gtx.Constraints.Max}
 				}),
 				layout.Stacked(func(gtx layout.Context) layout.Dimensions {
-					return layout.UniformInset(unit.Dp(12)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							return layout.Inset{Top: unit.Dp(12), Left: unit.Dp(12), Right: unit.Dp(12)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 								return v.layoutPreviewHeader(gtx, th, pal, *clip)
-							}),
-							layout.Rigid(layout.Spacer{Height: unit.Dp(8)}.Layout),
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-								return horizontalDivider(gtx, pal.Divider)
-							}),
-							layout.Rigid(layout.Spacer{Height: unit.Dp(8)}.Layout),
-							layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-								return v.layoutPreviewBody(gtx, th, pal, *clip)
-							}),
-							layout.Rigid(layout.Spacer{Height: unit.Dp(8)}.Layout),
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-								return horizontalDivider(gtx, pal.Divider)
-							}),
-							layout.Rigid(layout.Spacer{Height: unit.Dp(8)}.Layout),
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							})
+						}),
+						layout.Rigid(layout.Spacer{Height: unit.Dp(8)}.Layout),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							return horizontalDivider(gtx, pal.Divider)
+						}),
+						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+							return v.layoutPreviewBody(gtx, th, pal, *clip)
+						}),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							return horizontalDivider(gtx, pal.Divider)
+						}),
+						layout.Rigid(layout.Spacer{Height: unit.Dp(8)}.Layout),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							return layout.Inset{Bottom: unit.Dp(12), Left: unit.Dp(12), Right: unit.Dp(12)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 								return v.layoutPreviewFooter(gtx, th, pal, *clip)
-							}),
-						)
-					})
+							})
+						}),
+					)
 				}),
 			)
 		}),
@@ -208,9 +199,9 @@ func (v *windowView) layoutPreviewHeader(gtx layout.Context, th *material.Theme,
 func (v *windowView) layoutPreviewBody(gtx layout.Context, th *material.Theme, pal Palette, clip clipm.ClipInfo) layout.Dimensions {
 	return layout.Stack{}.Layout(gtx,
 		layout.Expanded(func(gtx layout.Context) layout.Dimensions {
-			fillRoundedRect(gtx, gtx.Constraints.Min, unit.Dp(8), pal.WindowBg)
-			strokeRoundedRect(gtx, gtx.Constraints.Min, unit.Dp(8), 1, pal.Divider)
-			return layout.Dimensions{Size: gtx.Constraints.Min}
+			// Content area spans the full preview width, edge to edge.
+			fillRect(gtx, gtx.Constraints.Max, pal.WindowBg)
+			return layout.Dimensions{Size: gtx.Constraints.Max}
 		}),
 		layout.Stacked(func(gtx layout.Context) layout.Dimensions {
 			return layout.UniformInset(unit.Dp(10)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {

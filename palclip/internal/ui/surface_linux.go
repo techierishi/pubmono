@@ -4,6 +4,7 @@ package ui
 
 /*
 #cgo linux pkg-config: egl wayland-egl wayland-client
+#cgo LDFLAGS: -lX11
 #cgo CFLAGS: -DEGL_NO_X11
 
 #include <EGL/egl.h>
@@ -11,6 +12,26 @@ package ui
 #include <wayland-client.h>
 #include <wayland-egl.h>
 #include <string.h>
+#include <X11/Xlib.h>
+#include <X11/Xatom.h>
+
+// pal_clear_opaque clears the surface opaque region so transparent
+// (rounded) corners are blended by the compositor instead of showing black.
+static void pal_clear_opaque(void *surf) {
+	if (surf) wl_surface_set_opaque_region((struct wl_surface *)surf, NULL);
+}
+
+// pal_x11_compositing reports whether an X11 compositing manager is running
+// (owns the _NET_WM_CM_S0 selection). Without one, transparent rounded
+// corners would render as black pixels.
+static int pal_x11_compositing(void) {
+	Display *d = XOpenDisplay(NULL);
+	if (!d) return 0;
+	Atom sel = XInternAtom(d, "_NET_WM_CM_S0", False);
+	int has = XGetSelectionOwner(d, sel) != None;
+	XCloseDisplay(d);
+	return has;
+}
 
 typedef struct {
 	EGLDisplay dpy;
@@ -157,15 +178,27 @@ import (
 	"image/color"
 	"os"
 	"runtime"
+	"unsafe"
 
 	"palclip/pkg/util"
 
 	"gioui.org/app"
 	"gioui.org/gpu"
 	"gioui.org/op"
+	"gioui.org/unit"
 )
 
-const windowCornerRadiusDp = 12
+// Rounded corners require a transparent surface. Only the custom Wayland
+// EGL renderer provides one; Gio's standard renderer uses opaque buffers,
+// where rounded clipping would show black pixels — so stay square there.
+var windowCornerRadiusDp = linuxCornerRadius()
+
+func linuxCornerRadius() unit.Dp {
+	if useWaylandCustomRenderer() {
+		return 12
+	}
+	return 0
+}
 
 type platformSurface struct {
 	win        *app.Window
@@ -175,17 +208,41 @@ type platformSurface struct {
 	g          gpu.GPU
 	lastSize   image.Point
 	threadLock bool
+	wlSurf     unsafe.Pointer
 }
 
+// The custom EGL renderer (transparent surface, rounded corners) is opt-in
+// via PALCLIP_CUSTOM_RENDERER=1: it can stall without producing frames on
+// some compositor/GPU states. Gio's standard renderer is the reliable default.
 func useWaylandCustomRenderer() bool {
-	return os.Getenv("WAYLAND_DISPLAY") != ""
+	return os.Getenv("WAYLAND_DISPLAY") != "" && os.Getenv("PALCLIP_CUSTOM_RENDERER") == "1"
+}
+
+// waylandAdjustedHeight compensates for Gio's Wayland driver adding a 40dp
+// client-side-decoration allowance to heights when Decorated(false), so the
+// final window matches the intended size. X11 has no such adjustment.
+func waylandAdjustedHeight(h unit.Dp) unit.Dp {
+	if os.Getenv("WAYLAND_DISPLAY") != "" {
+		return h - 40
+	}
+	return h
 }
 
 func platformWindowOptions() []app.Option {
-	if useWaylandCustomRenderer() {
-		return []app.Option{app.CustomRenderer(true)}
+	opts := []app.Option{
+		// Old popup-style chrome: no title bar, the whole rounded surface is
+		// app-rendered. Still a normal taskbar window, not always-on-top.
+		app.Decorated(false),
+		app.TopMost(false),
+		app.Size(unit.Dp(520), waylandAdjustedHeight(680)),
+		// Keep MinSize small: a minimum larger than a monitor's work area
+		// prevents the window from being mapped at all (HiDPI laptop panels).
+		app.MinSize(unit.Dp(420), waylandAdjustedHeight(480)),
 	}
-	return nil
+	if useWaylandCustomRenderer() {
+		opts = append(opts, app.CustomRenderer(true))
+	}
+	return opts
 }
 
 func newPlatformSurface(w *app.Window) *platformSurface {
@@ -227,9 +284,6 @@ func (p *platformSurface) release() {
 }
 
 func (p *platformSurface) handleViewEvent(ev app.ViewEvent) {
-	if !p.custom {
-		return
-	}
 	wlEv, ok := ev.(app.WaylandViewEvent)
 	if !ok {
 		return
@@ -239,6 +293,11 @@ func (p *platformSurface) handleViewEvent(ev app.ViewEvent) {
 		// so teardown() must have run on ClosingEvent; clear state without touching wl_display.
 		p.ready = false
 		p.g = nil
+		p.wlSurf = nil
+		return
+	}
+	p.wlSurf = wlEv.Surface
+	if !p.custom {
 		return
 	}
 
@@ -264,6 +323,9 @@ func (p *platformSurface) handleViewEvent(ev app.ViewEvent) {
 func (p *platformSurface) render(e app.FrameEvent, ops *op.Ops) {
 	p.lastSize = e.Size
 	if !p.custom {
+		// Gio marks the whole surface opaque on configure events, which would
+		// turn transparent rounded corners black. Clear it before each commit.
+		C.pal_clear_opaque(p.wlSurf)
 		e.Frame(ops)
 		return
 	}

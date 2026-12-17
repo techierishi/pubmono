@@ -25,9 +25,9 @@ func (a *App) startTray() {
 			systray.SetIcon(resizePNG(a.iconPNG, 64))
 		}
 		systray.SetTitle("")
-		systray.SetTooltip("PalClip — Clipboard Manager (Ctrl+Shift+Space)")
+		systray.SetTooltip("PalClip — Clipboard Manager")
 
-		toggleItem := systray.AddMenuItem("Show / Hide PalClip", "Toggle clipboard popup (Ctrl+Shift+Space)")
+		toggleItem := systray.AddMenuItem("Show / Hide PalClip", "Toggle clipboard popup")
 		pauseItem = systray.AddMenuItem(a.trayPauseLabel(), "Pause or resume clipboard capture")
 		a.tray.mu.Lock()
 		a.tray.pauseItem = pauseItem

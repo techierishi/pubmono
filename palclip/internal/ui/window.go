@@ -662,8 +662,11 @@ func (v *windowView) layoutPreviewStrip(gtx layout.Context, th *material.Theme, 
 
 	return layout.Stack{}.Layout(gtx,
 		layout.Expanded(func(gtx layout.Context) layout.Dimensions {
-			fillRect(gtx, gtx.Constraints.Min, pal.SurfaceAltBg)
-			return layout.Dimensions{Size: gtx.Constraints.Min}
+			// Strip background spans the full window width, keeping content height.
+			sz := gtx.Constraints.Min
+			sz.X = gtx.Constraints.Max.X
+			fillRect(gtx, sz, pal.SurfaceAltBg)
+			return layout.Dimensions{Size: sz}
 		}),
 		layout.Stacked(func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Top: unit.Dp(7), Bottom: unit.Dp(7), Left: unit.Dp(12), Right: unit.Dp(12)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -695,31 +698,39 @@ func (v *windowView) layoutEmptyState(gtx layout.Context, th *material.Theme, pa
 		subtitle = "Try a different search or press Esc to clear the filter."
 	}
 
-	return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return layout.Inset{Left: unit.Dp(24), Right: unit.Dp(24)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					sz := gtx.Dp(28)
-					icGtx := gtx
-					icGtx.Constraints = layout.Exact(image.Pt(sz, sz))
-					return v.app.icons.Copy.Layout(icGtx, pal.TextMuted)
-				}),
-				layout.Rigid(layout.Spacer{Height: unit.Dp(8)}.Layout),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					lbl := material.Label(th, unit.Sp(13.5), title)
-					lbl.Font.Weight = font.Medium
-					lbl.Color = pal.TextSecondary
-					return lbl.Layout(gtx)
-				}),
-				layout.Rigid(layout.Spacer{Height: unit.Dp(4)}.Layout),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					lbl := material.Label(th, unit.Sp(11.5), subtitle)
-					lbl.Color = pal.TextMuted
-					return lbl.Layout(gtx)
-				}),
-			)
-		})
-	})
+	// Fill the whole content area and keep the message centered in it.
+	return layout.Stack{Alignment: layout.Center}.Layout(gtx,
+		layout.Expanded(func(gtx layout.Context) layout.Dimensions {
+			return layout.Dimensions{Size: gtx.Constraints.Max}
+		}),
+		layout.Stacked(func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Left: unit.Dp(24), Right: unit.Dp(24)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						sz := gtx.Dp(28)
+						icGtx := gtx
+						icGtx.Constraints = layout.Exact(image.Pt(sz, sz))
+						return v.app.icons.Copy.Layout(icGtx, pal.TextMuted)
+					}),
+					layout.Rigid(layout.Spacer{Height: unit.Dp(8)}.Layout),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						lbl := material.Label(th, unit.Sp(13.5), title)
+						lbl.Font.Weight = font.Medium
+						lbl.Color = pal.TextSecondary
+						lbl.Alignment = text.Middle
+						return lbl.Layout(gtx)
+					}),
+					layout.Rigid(layout.Spacer{Height: unit.Dp(4)}.Layout),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						lbl := material.Label(th, unit.Sp(11.5), subtitle)
+						lbl.Color = pal.TextMuted
+						lbl.Alignment = text.Middle
+						return lbl.Layout(gtx)
+					}),
+				)
+			})
+		}),
+	)
 }
 
 func (v *windowView) layoutFooter(gtx layout.Context, th *material.Theme, pal Palette, cfg config.Settings) layout.Dimensions {
@@ -754,30 +765,22 @@ func (v *windowView) layoutFooter(gtx layout.Context, th *material.Theme, pal Pa
 		}),
 		layout.Stacked(func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Top: unit.Dp(6), Bottom: unit.Dp(6), Left: unit.Dp(10), Right: unit.Dp(10)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				// Action group spans the full footer width; buttons share it equally.
+				return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle, Spacing: layout.SpaceBetween}.Layout(gtx,
+					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 						return layoutFooterButton(gtx, th, &v.pauseBtn, pauseIc, pauseLabel, pauseColor, pal.RowHoverBg)
 					}),
 					layout.Rigid(layout.Spacer{Width: unit.Dp(4)}.Layout),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 						return layoutFooterButton(gtx, th, &v.clearBtn, v.app.icons.Delete, "Clear", pal.TextSecondary, pal.RowHoverBg)
 					}),
 					layout.Rigid(layout.Spacer{Width: unit.Dp(4)}.Layout),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 						return layoutFooterButton(gtx, th, &v.settingsBtn, v.app.icons.Settings, "Prefs", pal.TextSecondary, pal.RowHoverBg)
 					}),
 					layout.Rigid(layout.Spacer{Width: unit.Dp(4)}.Layout),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return layoutFooterButton(gtx, th, &v.quitBtn, v.app.icons.Quit, "Quit", pal.DangerColor, pal.RowHoverBg)
-					}),
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-						return layout.Dimensions{}
-					}),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						lbl := material.Label(th, unit.Sp(10.5), "↑↓ Move • ↵ Copy • Space Preview")
-						lbl.Color = pal.TextMuted
-						lbl.MaxLines = 1
-						return lbl.Layout(gtx)
+						return layoutFooterButton(gtx, th, &v.quitBtn, v.app.icons.Quit, "Quit", pal.DangerColor, pal.RowHoverBg)
 					}),
 				)
 			})

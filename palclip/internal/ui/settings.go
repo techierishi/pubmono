@@ -247,7 +247,7 @@ func (v *windowView) layoutSettingsContent(gtx layout.Context, th *material.Them
 			return v.layoutSettingsSectionTitle(gtx, th, pal, "SHORTCUTS & STORAGE")
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			lbl := material.Label(th, unit.Sp(11.5), "Global toggle: "+v.app.getHotkeyStatus()+"   •   ↑↓ Move   •   ↵ Copy   •   Space Preview   •   ^P Pin   •   ^S Secret")
+			lbl := material.Label(th, unit.Sp(11.5), "In-app: ↑↓ Move   •   ↵ Copy   •   Space Preview   •   ^P Pin   •   ^S Secret")
 			lbl.Color = pal.TextSecondary
 			return lbl.Layout(gtx)
 		}),

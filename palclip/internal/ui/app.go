@@ -2,7 +2,6 @@ package ui
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"strings"
 	"sync"
@@ -16,7 +15,6 @@ import (
 	"gioui.org/io/system"
 	"gioui.org/unit"
 	"golang.design/x/clipboard"
-	"golang.design/x/hotkey"
 )
 
 type displayEntry struct {
@@ -26,7 +24,7 @@ type displayEntry struct {
 	shortcutNum int // 1..9 for first 9 items, 0 otherwise
 }
 
-// App coordinates clipboard history, persistence, hotkey, tray, and the Gio window.
+// App coordinates clipboard history, persistence, tray, and the Gio window.
 type App struct {
 	mu             sync.RWMutex
 	cfg            *config.Config
@@ -51,8 +49,7 @@ type App struct {
 	toastMsg   string
 	toastUntil time.Time
 
-	hotkeyStatus string
-	tray         trayController
+	tray trayController
 }
 
 func NewApp(cfg *config.Config, iconPNG []byte, cancelCtx context.CancelFunc) *App {
@@ -68,10 +65,9 @@ func NewApp(cfg *config.Config, iconPNG []byte, cancelCtx context.CancelFunc) *A
 		settings:     settings,
 		icons:        newIconSet(),
 		iconPNG:      iconPNG,
-		refreshCh:    make(chan struct{}, 4),
-		quitCh:       make(chan struct{}),
-		cancelCtx:    cancelCtx,
-		hotkeyStatus: "Ctrl+Shift+Space",
+		refreshCh: make(chan struct{}, 4),
+		quitCh:    make(chan struct{}),
+		cancelCtx: cancelCtx,
 	}
 
 	clipm.SetRefreshCallback(func() {
@@ -81,10 +77,9 @@ func NewApp(cfg *config.Config, iconPNG []byte, cancelCtx context.CancelFunc) *A
 	return a
 }
 
-// StartBackground launches the refresh listener, global hotkey, and system tray.
+// StartBackground launches the refresh listener and system tray.
 func (a *App) StartBackground() {
 	go a.refreshLoop()
-	go a.registerHotkeyLoop()
 	a.startTray()
 }
 
@@ -509,48 +504,6 @@ func (a *App) Quit() {
 		}
 		os.Exit(0)
 	})
-}
-
-func (a *App) registerHotkeyLoop() {
-	defer func() {
-		if r := recover(); r != nil {
-			a.setHotkeyStatus(fmt.Sprintf("Unavailable (%v)", r))
-		}
-	}()
-
-	hk := hotkey.New([]hotkey.Modifier{hotkey.ModCtrl, hotkey.ModShift}, hotkey.KeySpace)
-	if err := hk.Register(); err != nil {
-		util.GetLogInstance().Warn().Err(err).Msg("Global hotkey registration failed")
-		a.setHotkeyStatus("Unavailable on this display server")
-		return
-	}
-	defer func() { _ = hk.Unregister() }()
-
-	a.setHotkeyStatus("Ctrl+Shift+Space")
-	util.GetLogInstance().Info().Msg("Global hotkey Ctrl+Shift+Space registered")
-
-	for {
-		select {
-		case <-a.quitCh:
-			return
-		case <-hk.Keydown():
-		case <-hk.Keyup():
-			a.ToggleWindow()
-			a.TriggerRefresh()
-		}
-	}
-}
-
-func (a *App) setHotkeyStatus(status string) {
-	a.mu.Lock()
-	a.hotkeyStatus = status
-	a.mu.Unlock()
-}
-
-func (a *App) getHotkeyStatus() string {
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-	return a.hotkeyStatus
 }
 
 func newWindowInstance() *app.Window {
