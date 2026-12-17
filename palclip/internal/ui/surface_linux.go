@@ -218,26 +218,18 @@ func useWaylandCustomRenderer() bool {
 	return os.Getenv("WAYLAND_DISPLAY") != "" && os.Getenv("PALCLIP_CUSTOM_RENDERER") == "1"
 }
 
-// waylandAdjustedHeight compensates for Gio's Wayland driver adding a 40dp
-// client-side-decoration allowance to heights when Decorated(false), so the
-// final window matches the intended size. X11 has no such adjustment.
-func waylandAdjustedHeight(h unit.Dp) unit.Dp {
-	if os.Getenv("WAYLAND_DISPLAY") != "" {
-		return h - 40
-	}
-	return h
-}
-
 func platformWindowOptions() []app.Option {
+	// Linux uses the default platform title bar (Gio draws client-side
+	// decorations on Wayland; the WM draws them on X11). The opt-in custom
+	// renderer draws the whole surface itself, so it stays undecorated.
+	decorated := !useWaylandCustomRenderer()
 	opts := []app.Option{
-		// Old popup-style chrome: no title bar, the whole rounded surface is
-		// app-rendered. Still a normal taskbar window, not always-on-top.
-		app.Decorated(false),
+		app.Decorated(decorated),
 		app.TopMost(false),
-		app.Size(unit.Dp(520), waylandAdjustedHeight(680)),
+		app.Size(unit.Dp(520), unit.Dp(680)),
 		// Keep MinSize small: a minimum larger than a monitor's work area
 		// prevents the window from being mapped at all (HiDPI laptop panels).
-		app.MinSize(unit.Dp(420), waylandAdjustedHeight(480)),
+		app.MinSize(unit.Dp(420), unit.Dp(480)),
 	}
 	if useWaylandCustomRenderer() {
 		opts = append(opts, app.CustomRenderer(true))
