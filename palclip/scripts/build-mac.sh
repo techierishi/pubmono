@@ -11,8 +11,6 @@ CONTENTS_DIR="${APP_DIR}/Contents"
 MACOS_DIR="${CONTENTS_DIR}/MacOS"
 RESOURCES_DIR="${CONTENTS_DIR}/Resources"
 
-cd "$(dirname "$0")"
-
 # 1. Build the Go binary into the bundle.
 echo "Building ${APP_NAME}..."
 mkdir -p "${MACOS_DIR}"

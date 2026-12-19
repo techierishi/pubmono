@@ -45,6 +45,17 @@ Standard Go toolchain (and Xcode Command Line Tools on macOS).
 go build
 ```
 
+### Build scripts
+Convenience scripts live in `scripts/`:
+
+- **Linux**: `./scripts/build-linux.sh` builds `./palclip` and fetches missing dev deps locally (no sudo); add `--install` to also install the binary, icon, and `.desktop` entry.
+- **macOS**: `./scripts/build-mac.sh` builds a `PalClip.app` bundle.
+
+Optional rounded corners on Wayland (transparent surface via a custom EGL renderer):
+```bash
+PALCLIP_CUSTOM_RENDERER=1 ./palclip
+```
+
 ### Run
 ```bash
 ./palclip

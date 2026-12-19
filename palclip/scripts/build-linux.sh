@@ -2,14 +2,16 @@
 # Build PalClip on Linux without root, optionally installing it as a
 # desktop application.
 #
-#   ./build-linux.sh            # build ./palclip
-#   ./build-linux.sh --install  # build + install binary, icon, .desktop entry
+#   ./scripts/build-linux.sh            # build ./palclip (run from repo root)
+#   ./scripts/build-linux.sh --install  # build + install binary, icon, .desktop entry
+#
+# Run from the repository root: the build operates on the current working
+# directory (where go.mod, appicon.png, and the output binary live).
 #
 # Gio needs X11/Wayland dev packages. If the system ones are complete they
 # are used directly; otherwise the missing ones are fetched into a local
 # prefix (~/.cache/palclip-build-deps) and built against — no sudo needed.
 set -euo pipefail
-cd "$(dirname "$0")"
 
 INSTALL=0
 for arg in "$@"; do
